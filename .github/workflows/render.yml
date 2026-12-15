@@ -23,8 +23,16 @@ on:
         description: Frames per second (test skill)
         required: false
         default: "30"
+      film:
+        description: Film title (styles-align)
+        required: false
+        default: ""
+      looks:
+        description: Comma list of looks for styles (flat,paper3d,world3d)
+        required: false
+        default: "world3d"
       voice:
-        description: Voice file for stickman (path inside the project)
+        description: Voice file for stickman / styles-align (path inside the project)
         required: false
         default: ""
       page:
@@ -78,6 +86,8 @@ jobs:
           FPS: ${{ inputs.fps }}
           PAGE: ${{ inputs.page }}
           VOICE: ${{ inputs.voice }}
+          FILM: ${{ inputs.film }}
+          LOOKS: ${{ inputs.looks }}
         run: bash scripts/render.sh "${{ inputs.skill }}" "${{ inputs.project }}" "${{ inputs.plan }}"
 
       - name: Upload video
