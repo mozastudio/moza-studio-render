@@ -14,10 +14,11 @@ jobs:
       - name: Unpack the Kaz pack
         run: |
           mkdir -p /tmp/kaz
-          if [ -f vendor/kaz-studio-free.zip ]; then
-            unzip -q -o vendor/kaz-studio-free.zip -d /tmp/kaz
+          KZ=$(ls vendor/*kaz-studio-free*.zip 2>/dev/null | head -1 || true)
+          if [ -n "$KZ" ]; then
+            unzip -q -o "$KZ" -d /tmp/kaz
           else
-            cat vendor/kazpack.part* > /tmp/kaz.zip
+            cat vendor/*kazpack.part* > /tmp/kaz.zip
             unzip -q -o /tmp/kaz.zip -d /tmp/kaz
           fi
           ls /tmp/kaz
