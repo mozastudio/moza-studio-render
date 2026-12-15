@@ -1,0 +1,89 @@
+name: bench
+on:
+  workflow_dispatch:
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        workers: [1, 2, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Bench
+        env:
+          WORKERS: ${{ matrix.workers }}
+          RANGE: "4"
+          ZIPNAME: talabur
+        run: bash scripts/bench.sh
+
+  framevelo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - name: Machine
+        run: |
+          uname -a
+          nproc
+          node -v
+      - name: Install framevelo and the producer
+        run: |
+          S=$(date +%s)
+          npm install -g github:gnipbao/framevelo @hyperframes/producer@0.9 @hyperframes/engine@0.9 2>&1 | tail -5
+          E=$(date +%s)
+          echo "framevelo install: $((E-S))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          framevelo --version || true
+      - name: Does it run on Linux
+        run: |
+          {
+            echo "### framevelo on Linux"
+            echo '```'
+            framevelo render --help 2>&1 | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Micro benchmark, same page both renderers
+        run: |
+          mkdir -p /tmp/mb && cd /tmp/mb
+          cat > index.html <<'HTML'
+          <!doctype html><html><head><meta charset="utf-8">
+          <style>html,body{margin:0;background:#101018}#b{position:absolute;width:240px;height:240px;border-radius:24px;background:linear-gradient(135deg,#ff5f6d,#ffc371)}</style>
+          <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+          </head><body><div id="b"></div>
+          <script>
+          const tl = gsap.timeline({paused:true});
+          tl.to('#b',{x:800,y:400,rotation:360,duration:4,ease:'none'});
+          window.seek = (t) => tl.seek(t);
+          </script></body></html>
+          HTML
+          echo '{"entry":"index.html"}' > hyperframes.json
+          echo "--- framevelo ---"
+          S=$(date +%s)
+          timeout 600 framevelo render --help >/dev/null 2>&1 || true
+          framevelo render --output /tmp/mb/fv.mp4 --duration 4 --fps 30 2>&1 | tail -20 || echo "framevelo render failed"
+          E=$(date +%s)
+          echo "framevelo_seconds=$((E-S))" | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -l /tmp/mb/fv.mp4 2>/dev/null || echo "no framevelo output"
+          echo "--- hyperframes ---"
+          S=$(date +%s)
+          npx --yes hyperframes@0.8.225 render --output /tmp/mb/hf.mp4 2>&1 | tail -20 || echo "hyperframes render failed"
+          E=$(date +%s)
+          echo "hyperframes_seconds=$((E-S))" | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -l /tmp/mb/hf.mp4 2>/dev/null || echo "no hyperframes output"
+          for f in /tmp/mb/fv.mp4 /tmp/mb/hf.mp4; do
+            [ -f "$f" ] && ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" && echo " <- $f"
+          done
