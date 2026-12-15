@@ -6,7 +6,7 @@ on:
       shards:
         description: "How many shards"
         required: false
-        default: "16"
+        default: "8"
       zip:
         description: "Project zip name (in projects/)"
         required: false
