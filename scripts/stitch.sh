@@ -13,7 +13,7 @@ ffprobe -v error -show_entries format=duration -of csv=p=0 "$ROOT/out/joined.mp4
 
 # the project, for the plan, the voice and the skill's own sound design
 rm -rf /tmp/reel && mkdir -p /tmp/reel
-unzip -q -o "$(ls "$ROOT"/projects/*stickman-reel.zip | head -1)" -d /tmp/reel
+unzip -q -o "$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip | head -1)" -d /tmp/reel
 cd /tmp/reel
 PLAN=$(find . -name plan.json | head -1)
 WORDS=$(find . -name words.json | head -1)
