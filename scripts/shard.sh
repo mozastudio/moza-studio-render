@@ -8,7 +8,18 @@ END=$(python3 -c "print(round($TOTAL*($SHARD+1)/$SHARDS,3))")
 echo "shard $SHARD of $SHARDS: ${START}s .. ${END}s of ${TOTAL}s"
 
 rm -rf /tmp/reel && mkdir -p /tmp/reel
-unzip -q -o "$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip | head -1)" -d /tmp/reel
+ZIPFILE=$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip 2>/dev/null | head -1 || true)
+if [ -z "$ZIPFILE" ]; then
+  PARTS=$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip.part* 2>/dev/null | sort || true)
+  if [ -n "$PARTS" ]; then
+    cat $PARTS > /tmp/project.zip
+    ZIPFILE=/tmp/project.zip
+    echo "reassembled project zip from $(echo "$PARTS" | wc -l) parts"
+    md5sum /tmp/project.zip
+  fi
+fi
+echo "zipfile=$ZIPFILE"
+unzip -q -o "$ZIPFILE" -d /tmp/reel
 cd /tmp/reel
 PLAN=$(find . -name plan.json | head -1)
 WORDS=$(find . -name words.json | head -1)
