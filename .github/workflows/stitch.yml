@@ -7,6 +7,10 @@ on:
         description: "Shard run id to take the part artifacts from"
         required: true
 
+permissions:
+  actions: read
+  contents: read
+
 jobs:
   stitch:
     runs-on: ubuntu-latest
@@ -46,7 +50,10 @@ jobs:
           key: hyperframes-0.8.225-browser
       - run: npx --yes hyperframes@0.8.225 browser ensure
       - name: Stitch, sound design, logo
-        run: bash scripts/stitch.sh
+        run: |
+          bash scripts/stitch.sh
+          echo "## stitched film" >> "$GITHUB_STEP_SUMMARY"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 out/final.mp4 >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
       - uses: actions/upload-artifact@v4
         with:
           name: render
