@@ -1,0 +1,55 @@
+name: stitch
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Shard run id to take the part artifacts from"
+        required: true
+
+jobs:
+  stitch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ inputs.run_id }}
+          name: part-0
+          path: parts
+      - uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ inputs.run_id }}
+          name: part-1
+          path: parts
+      - uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ inputs.run_id }}
+          name: part-2
+          path: parts
+      - uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ inputs.run_id }}
+          name: part-3
+          path: parts
+      - run: find parts -type f -printf '%s %p\n' | sort -k2
+      - name: Unpack the skills
+        run: bash scripts/setup-skills.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Stitch, sound design, logo
+        run: bash scripts/stitch.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render
+          path: out/final.mp4
+          if-no-files-found: error
+          retention-days: 7
