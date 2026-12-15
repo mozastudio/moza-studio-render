@@ -24,7 +24,14 @@ jobs:
       - name: Find the voice and the logo
         run: |
           rm -rf /tmp/reel && mkdir -p /tmp/reel
-          unzip -q -o $(ls projects/*"${{ inputs.project }}"*.zip | head -1) -d /tmp/reel
+          PZ=$(ls projects/*"${{ inputs.project }}"*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$PZ" ]; then
+            cat $(ls projects/*"${{ inputs.project }}"*.zip.part* | sort) > /tmp/project.zip
+            PZ=/tmp/project.zip
+            echo "reassembled project zip"
+          fi
+          echo "project=$PZ"
+          unzip -q -o "$PZ" -d /tmp/reel
           find /tmp/reel -name 'narration.*' -printf '%s %p\n'
           ls -l branding/ | head
       - name: Mux the voice, add the room floor, stamp the logo
