@@ -1,0 +1,85 @@
+name: shard
+
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: "How many shards"
+        required: false
+        default: "4"
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      seconds: ${{ steps.probe.outputs.seconds }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: probe
+        name: Read the film length from the plan
+        run: |
+          unzip -q -o $(ls projects/*stickman-reel.zip | head -1) -d /tmp/reel
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json,glob
+          f=glob.glob('/tmp/reel/**/plan.json',recursive=True)[0]
+          d=json.load(open(f,encoding='utf-8'))
+          s=d.get('seconds') or d.get('duration') or 74.621
+          print('seconds=%s' % s)
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  shard:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Unpack the skills
+        run: bash scripts/setup-skills.sh
+      - name: Render this shard's range
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          TOTAL: ${{ needs.prepare.outputs.seconds }}
+        run: bash scripts/shard.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.shard }}
+          path: out/part-*.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+  stitch:
+    needs: shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: part-*
+          merge-multiple: true
+      - run: find parts -type f -printf '%s %p\n' | sort -k2
+      - name: Stitch, mux the voice, stamp the logo
+        run: bash scripts/stitch.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render
+          path: out/final.mp4
+          if-no-files-found: error
+          retention-days: 7
