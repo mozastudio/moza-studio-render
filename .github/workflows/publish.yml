@@ -11,6 +11,10 @@ on:
         required: false
         default: "render"
 
+permissions:
+  actions: read
+  contents: read
+
 jobs:
   publish:
     runs-on: ubuntu-latest
