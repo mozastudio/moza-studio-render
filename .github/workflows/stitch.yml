@@ -9,7 +9,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 jobs:
   stitch:
@@ -54,6 +54,22 @@ jobs:
           bash scripts/stitch.sh
           echo "## stitched film" >> "$GITHUB_STEP_SUMMARY"
           ffprobe -v error -show_entries format=duration,size -of default=nw=1 out/final.mp4 >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
+      - name: Extract check frames
+        run: |
+          mkdir -p checks
+          for t in 3.0 18.5 37.0 55.5; do
+            ffmpeg -y -v error -ss "$t" -i out/final.mp4 -frames:v 1 checks/frame-$t.png
+          done
+          ls -la checks
+
+      - name: Commit the frames so they can be read
+        run: |
+          git config user.name "render-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add checks
+          git commit -m "checks: frames from the stitched film" || echo "nothing to commit"
+          git push
+
       - uses: actions/upload-artifact@v4
         with:
           name: render
