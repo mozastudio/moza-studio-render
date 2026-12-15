@@ -1,0 +1,36 @@
+name: publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Run id to take the render artifact from"
+        required: true
+      name:
+        description: "Artifact name"
+        required: false
+        default: "render"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: dawidd6/action-download-artifact@v6
+        with:
+          run_id: ${{ inputs.run_id }}
+          name: ${{ inputs.name }}
+          path: art
+
+      - name: List what came down
+        run: find art -type f -printf '%s %p\n' | sort -nr | head -10
+
+      - name: Upload to gofile
+        run: |
+          set -e
+          F=$(find art -name '*.mp4' -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "file=$F"
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print('GOFILE_LINK='+d['data']['downloadPage'])" || cat /tmp/gofile.json
