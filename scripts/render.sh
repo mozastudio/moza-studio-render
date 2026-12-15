@@ -28,7 +28,7 @@ case "$SKILL" in
     ;;
   styles-align)
     [ -n "$PLAN" ] || { echo "styles-align needs the plan file (input: plan)"; exit 1; }
-    ( cd "$PROJECT" && node "$ROOT/.claude/skills/khaam-styles/scripts/listen.mjs "$VOICE" --film "$FILM" )
+    ( cd "$PROJECT" && node "$ROOT/.claude/skills/khaam-styles/scripts/listen.mjs" "$VOICE" --film "$FILM" )
     ;;
   stickman-reel)
     # the finished handover project, zipped at projects/stickman-reel.zip: render it and stamp the logo
