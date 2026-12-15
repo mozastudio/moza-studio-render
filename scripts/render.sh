@@ -33,7 +33,8 @@ case "$SKILL" in
   stickman-reel)
     # the finished handover project, zipped at projects/stickman-reel.zip: render it and stamp the logo
     rm -rf /tmp/reel && mkdir -p /tmp/reel
-    unzip -q -o "$ROOT/projects/stickman-reel.zip" -d /tmp/reel
+    ZIP=$(ls "$ROOT"/projects/*stickman-reel.zip | head -1)
+    unzip -q -o "$ZIP" -d /tmp/reel
     cd /tmp/reel
     PLAN=$(find . -name plan.json | head -1)
     WORDS=$(find . -name words.json | head -1)
