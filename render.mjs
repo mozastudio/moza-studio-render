@@ -42,6 +42,9 @@ const ff = spawnSync('ffmpeg', [
 ], { stdio: 'inherit' });
 
 fs.rmSync(framesDir, { recursive: true, force: true });
+if (ff.error) {
+  console.error('ffmpeg spawn error:', ff.error.message);
+}
 if (ff.status !== 0) {
   console.error('ffmpeg failed with status', ff.status);
   process.exit(1);
