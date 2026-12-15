@@ -2,7 +2,7 @@
 # Renders one shard of the stickman reel: build the project, render only this second-range, keep the segment.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-: "${SHARD:=0}" "${SHARDS:=4}" "${TOTAL:=74.621}"
+: "${SHARD:=0}" "${SHARDS:=4}" "${TOTAL:=74.621}" "${WORKERS:=4}"
 START=$(python3 -c "print(round($TOTAL*$SHARD/$SHARDS,3))")
 END=$(python3 -c "print(round($TOTAL*($SHARD+1)/$SHARDS,3))")
 echo "shard $SHARD of $SHARDS: ${START}s .. ${END}s of ${TOTAL}s"
@@ -10,7 +10,7 @@ echo "shard $SHARD of $SHARDS: ${START}s .. ${END}s of ${TOTAL}s"
 rm -rf /tmp/reel && mkdir -p /tmp/reel
 ZIPFILE=$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip 2>/dev/null | head -1 || true)
 if [ -z "$ZIPFILE" ]; then
-  PARTS=$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip.part* 2>/dev/null | sort || true)
+  PARTS=$(ls "$ROOT"/projects/*"${ZIPNAME:-anadfa3-reel}"*.zip.part* 2>/dev/null | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2- || true)
   if [ -n "$PARTS" ]; then
     cat $PARTS > /tmp/project.zip
     ZIPFILE=/tmp/project.zip
@@ -30,7 +30,12 @@ REAL_NPX=$(command -v npx)
 mkdir -p /tmp/shim
 cat > /tmp/shim/npx <<EOF
 #!/usr/bin/env bash
-args=("\$@")
+args=()
+prev=""
+for a in "\$@"; do
+  if [ "\$prev" = "--workers" ]; then args+=("$WORKERS"); else args+=("\$a"); fi
+  prev="\$a"
+done
 case " \$* " in
   *" render "*"video.mp4"*) args+=(--start "$START" --end "$END");;
 esac
