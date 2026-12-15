@@ -17,7 +17,7 @@ unzip -q -o "$(ls "$ROOT"/projects/*stickman-reel.zip | head -1)" -d /tmp/reel
 cd /tmp/reel
 PLAN=$(find . -name plan.json | head -1)
 WORDS=$(find . -name words.json | head -1)
-AUDIO=$(find . -name 'narration.wav' | head -1)
+AUDIO=$(find . -name 'narration.*' | head -1)
 
 # run the build with a half-second render range: it still writes the full-length mix (sfx + bed + voice at -14 LUFS)
 REAL_NPX=$(command -v npx)
@@ -32,7 +32,9 @@ exec "$REAL_NPX" "\${args[@]}"
 EOF
 chmod +x /tmp/shim/npx
 export PATH="/tmp/shim:$PATH"
-node "$ROOT/.claude/skills/khaam-stickman/scripts/build.mjs" film "$PLAN" --words "$WORDS" --audio "$AUDIO" || echo "build exited non-zero, continuing if the mix exists"
+SKILLDIR="$ROOT/.claude/skills/khaam-stickman"
+[ -d ".claude/skills/khaam-stickman" ] && SKILLDIR="$PWD/.claude/skills/khaam-stickman"
+node "$SKILLDIR/scripts/build.mjs" film "$PLAN" --words "$WORDS" --audio "$AUDIO" || echo "build exited non-zero, continuing if the mix exists"
 
 MIX=$(find . -path '*.stickman*' -name 'final.wav' | head -1)
 echo "mix=$MIX"
