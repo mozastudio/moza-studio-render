@@ -10,11 +10,11 @@ on:
       zip:
         description: "Project zip name (in projects/)"
         required: false
-        default: "anadfa3-v2"
+        default: "dallah"
       seconds:
         description: "Film length in seconds"
         required: false
-        default: "94.19"
+        default: "84.66"
 
 jobs:
   prepare:
