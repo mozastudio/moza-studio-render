@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Renders one shard of the stickman reel: build the project, render only this second-range, keep the segment.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+: "${SHARD:=0}" "${SHARDS:=4}" "${TOTAL:=74.621}"
+START=$(python3 -c "print(round($TOTAL*$SHARD/$SHARDS,3))")
+END=$(python3 -c "print(round($TOTAL*($SHARD+1)/$SHARDS,3))")
+echo "shard $SHARD of $SHARDS: ${START}s .. ${END}s of ${TOTAL}s"
+
+rm -rf /tmp/reel && mkdir -p /tmp/reel
+unzip -q -o "$(ls "$ROOT"/projects/*stickman-reel.zip | head -1)" -d /tmp/reel
+cd /tmp/reel
+PLAN=$(find . -name plan.json | head -1)
+WORDS=$(find . -name words.json | head -1)
+AUDIO=$(find . -name 'narration.wav' | head -1)
+
+# a shim so the build's own render call carries the shard's range
+REAL_NPX=$(command -v npx)
+mkdir -p /tmp/shim
+cat > /tmp/shim/npx <<EOF
+#!/usr/bin/env bash
+args=("\$@")
+case " \$* " in
+  *" render "*) args+=(--start "$START" --end "$END");;
+esac
+exec "$REAL_NPX" "\${args[@]}"
+EOF
+chmod +x /tmp/shim/npx
+export PATH="/tmp/shim:$PATH"
+
+set +e
+node "$ROOT/.claude/skills/khaam-stickman/scripts/build.mjs" film "$PLAN" --words "$WORDS" --audio "$AUDIO"
+RC=$?
+set -e
+echo "build exit=$RC"
+
+mkdir -p "$ROOT/out"
+MP4=$(find . -name '*.mp4' -size +100k | head -1 || true)
+if [ -n "$MP4" ]; then
+  cp "$MP4" "$ROOT/out/part-$SHARD.mp4"
+  ffprobe -v error -show_entries format=duration -of csv=p=0 "$ROOT/out/part-$SHARD.mp4" || true
+else
+  echo "no segment produced"; exit 1
+fi
