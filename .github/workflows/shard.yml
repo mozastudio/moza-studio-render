@@ -7,12 +7,16 @@ on:
         description: "How many shards"
         required: false
         default: "16"
+      seconds:
+        description: "Film length in seconds"
+        required: false
+        default: "94.64"
 
 jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      seconds: ${{ steps.probe.outputs.seconds }}
+      seconds: ${{ inputs.seconds }}
     steps:
       - uses: actions/checkout@v4
       - id: probe
