@@ -1,6 +1,15 @@
 name: join
 on:
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Shard run id to take the part artifacts from"
+        required: true
+        default: "49553708840"
+      out:
+        description: "File name to commit in the repo root"
+        required: true
+        default: "joined.mp4"
 permissions:
   contents: write
 jobs:
@@ -8,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download the 16 parts
+      - name: Download the parts
         uses: dawidd6/action-download-artifact@v6
         with:
-          run_id: 49549637868
+          run_id: ${{ inputs.run_id }}
           name_is_regexp: true
           name: ^part-.*
           path: parts
@@ -26,11 +35,12 @@ jobs:
           ffmpeg -y -f concat -safe 0 -i concat.txt -c copy "$PWD/joined.mp4"
           ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$PWD/joined.mp4"
           ls -l "$PWD/joined.mp4"
-      - name: Commit joined.mp4 to the repo root
+      - name: Commit the joined film to the repo root
         run: |
-          ls -l joined.mp4
+          mv joined.mp4 "${{ inputs.out }}"
+          ls -l "${{ inputs.out }}"
           git config user.name "moza-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add joined.mp4
-          git commit -m "joined.mp4 (16-part concatenation of the shard renders)"
+          git add "${{ inputs.out }}"
+          git commit -m "${{ inputs.out }} (concatenation of the shard renders, run ${{ inputs.run_id }})"
           git push
