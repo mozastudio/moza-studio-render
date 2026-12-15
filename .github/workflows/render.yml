@@ -3,23 +3,39 @@ name: render
 on:
   workflow_dispatch:
     inputs:
+      skill:
+        description: "test | documentary | stickman | styles | motion"
+        required: false
+        default: "test"
+      project:
+        description: Project folder (e.g. projects/my-film)
+        required: false
+        default: ""
+      plan:
+        description: Plan file for stickman/styles (path inside the project)
+        required: false
+        default: ""
       duration:
-        description: Seconds to render
+        description: Seconds to render (test skill)
         required: false
         default: "10"
       fps:
-        description: Frames per second
+        description: Frames per second (test skill)
         required: false
         default: "30"
+      voice:
+        description: Voice file for stickman (path inside the project)
+        required: false
+        default: ""
       page:
-        description: HTML page to render
+        description: HTML page to render (test skill)
         required: false
         default: project/index.html
 
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -27,25 +43,50 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install deps
-        run: npm install
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
 
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Python libraries the motion skill uses
+        run: pip install numpy scipy pillow
+
+      - name: Cache the HyperFrames browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+
+      - name: Ensure the HyperFrames render browser
+        run: npx --yes hyperframes@0.8.225 browser ensure
+
+      - name: Unpack the vendored skills
+        run: bash scripts/setup-skills.sh
+
+      - name: Check the skills' tools
+        run: |
+          node .claude/skills/khaam-documentary/scripts/install.mjs --to .
+          node .claude/skills/khaam-stickman/scripts/install.mjs
+          node .claude/skills/khaam-styles/scripts/install.mjs
+          python3 .claude/skills/khaam-motion/scripts/preflight.py || true
 
       - name: Render
         env:
           DURATION: ${{ inputs.duration }}
           FPS: ${{ inputs.fps }}
           PAGE: ${{ inputs.page }}
-        run: node render.mjs
+          VOICE: ${{ inputs.voice }}
+        run: bash scripts/render.sh "${{ inputs.skill }}" "${{ inputs.project }}" "${{ inputs.plan }}"
 
       - name: Upload video
         uses: actions/upload-artifact@v4
         with:
           name: render
-          path: out/*.mp4
+          path: |
+            out/*.mp4
+            **/جاهز/**/*.mp4
+            **/*.mp4
           if-no-files-found: error
+          retention-days: 7
