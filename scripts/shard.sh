@@ -21,7 +21,7 @@ cat > /tmp/shim/npx <<EOF
 #!/usr/bin/env bash
 args=("\$@")
 case " \$* " in
-  *" render "*) args+=(--start "$START" --end "$END");;
+  *" render "*"video.mp4"*) args+=(--start "$START" --end "$END");;
 esac
 exec "$REAL_NPX" "\${args[@]}"
 EOF
