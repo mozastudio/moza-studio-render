@@ -24,7 +24,11 @@ case "$SKILL" in
     ;;
   styles)
     [ -n "$PLAN" ] || { echo "styles needs a plan file (input: plan)"; exit 1; }
-    ( cd "$PROJECT" && node "$ROOT/.claude/skills/khaam-styles/scripts/build.mjs" film "$PLAN" )
+    ( cd "$PROJECT" && node "$ROOT/.claude/skills/khaam-styles/scripts/build.mjs" film "$PLAN" ${LOOKS:+--looks "$LOOKS"} )
+    ;;
+  styles-align)
+    [ -n "$PLAN" ] || { echo "styles-align needs the plan file (input: plan)"; exit 1; }
+    ( cd "$PROJECT" && node "$ROOT/.claude/skills/khaam-styles/scripts/listen.mjs "$VOICE" --film "$FILM" )
     ;;
   motion)
     python3 "$ROOT/.claude/skills/khaam-motion/scripts/preflight.py"
