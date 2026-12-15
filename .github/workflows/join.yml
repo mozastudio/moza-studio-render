@@ -18,19 +18,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Concatenate
         run: |
-          PARTDIR="$(dirname "$(find parts -name 'part-*.mp4' | head -1)")"
-          echo "partdir=$PARTDIR"
-          cd "$PARTDIR"
-          find . -name 'part-*.mp4' | sed 's|^\./||' | sort -t- -k2 -n > list.txt
+          find "$PWD/parts" -name 'part-*.mp4' | sed 's/.*part-\([0-9]*\)\.mp4.*/\1 &/' | sort -n | cut -d' ' -f2 > list.txt
+          wc -l list.txt
           cat list.txt
           : > concat.txt
-          while read -r f; do echo "file '$PWD/$f'" >> concat.txt; done < list.txt
-          ffmpeg -y -f concat -safe 0 -i concat.txt -c copy joined.mp4
-          ffprobe -v error -show_entries format=duration,size -of default=nw=1 joined.mp4
-          ls -l joined.mp4
+          while read -r f; do echo "file '$f'" >> concat.txt; done < list.txt
+          ffmpeg -y -f concat -safe 0 -i concat.txt -c copy "$PWD/joined.mp4"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$PWD/joined.mp4"
+          ls -l "$PWD/joined.mp4"
       - name: Commit joined.mp4 to the repo root
         run: |
-          cp "$(dirname "$(find parts -name 'joined.mp4' | head -1)")/joined.mp4" ./joined.mp4
           ls -l joined.mp4
           git config user.name "moza-bot"
           git config user.email "bot@users.noreply.github.com"
