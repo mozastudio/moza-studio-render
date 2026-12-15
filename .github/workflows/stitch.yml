@@ -24,22 +24,8 @@ jobs:
       - uses: dawidd6/action-download-artifact@v6
         with:
           run_id: ${{ inputs.run_id }}
-          name: part-0
-          path: parts
-      - uses: dawidd6/action-download-artifact@v6
-        with:
-          run_id: ${{ inputs.run_id }}
-          name: part-1
-          path: parts
-      - uses: dawidd6/action-download-artifact@v6
-        with:
-          run_id: ${{ inputs.run_id }}
-          name: part-2
-          path: parts
-      - uses: dawidd6/action-download-artifact@v6
-        with:
-          run_id: ${{ inputs.run_id }}
-          name: part-3
+          name: part-*
+          name_is_regexp: true
           path: parts
       - run: find parts -type f -printf '%s %p\n' | sort -k2
       - name: Unpack the skills
@@ -50,6 +36,8 @@ jobs:
           key: hyperframes-0.8.225-browser
       - run: npx --yes hyperframes@0.8.225 browser ensure
       - name: Stitch, sound design, logo
+        env:
+          ZIPNAME: anadfa3-reel
         run: |
           bash scripts/stitch.sh
           echo "## stitched film" >> "$GITHUB_STEP_SUMMARY"
