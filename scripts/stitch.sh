@@ -4,8 +4,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$ROOT/out"
-cd "$ROOT/parts"
-ls -1 part-*.mp4 | sort -t- -k2 -n > list.txt
+PARTDIR="$(dirname "$(find "$ROOT" -name 'part-*.mp4' | head -1)")"
+echo "partdir=$PARTDIR"
+cd "$PARTDIR"
+find . -name 'part-*.mp4' | sed 's|^\./||' | sort -t- -k2 -n > list.txt
 cat list.txt
 : > concat.txt
 while read -r f; do echo "file '$PWD/$f'" >> concat.txt; done < list.txt
