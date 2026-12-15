@@ -1,0 +1,82 @@
+name: kaz-probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - name: Unpack the Kaz pack
+        run: |
+          mkdir -p /tmp/kaz
+          if [ -f vendor/kaz-studio-free.zip ]; then
+            unzip -q -o vendor/kaz-studio-free.zip -d /tmp/kaz
+          else
+            cat vendor/kazpack.part* > /tmp/kaz.zip
+            unzip -q -o /tmp/kaz.zip -d /tmp/kaz
+          fi
+          ls /tmp/kaz
+          ls /tmp/kaz/skills
+      - name: Versions and what is already on the runner
+        run: |
+          {
+            echo "### runner image"
+            echo '```'
+            node -v; npm -v; python3 -V; ffmpeg -version | head -1
+            echo "chrome: $(command -v google-chrome || command -v chromium || echo none)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Time the kit npm install
+        run: |
+          cd /tmp/kaz/kit
+          S=$(date +%s)
+          npm install --no-audit --no-fund 2>&1 | tail -3
+          E=$(date +%s)
+          echo "kit npm install: $((E-S))s, node_modules $(du -sh node_modules | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time Playwright Chromium
+        run: |
+          cd /tmp/kaz/kit
+          S=$(date +%s)
+          npx --yes playwright install chromium >/dev/null 2>&1 || npx --yes playwright install --with-deps chromium >/dev/null 2>&1
+          E=$(date +%s)
+          echo "playwright chromium: $((E-S))s, cache $(du -sh ~/.cache/ms-playwright 2>/dev/null | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time the 2D studio npm install
+        run: |
+          cd /tmp/kaz/skills/make-2d-video/kit
+          S=$(date +%s)
+          npm install --no-audit --no-fund 2>&1 | tail -3
+          E=$(date +%s)
+          echo "make-2d-video kit npm install: $((E-S))s, node_modules $(du -sh node_modules | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time the 3D studio npm install
+        run: |
+          cd /tmp/kaz/skills/make-3d-video/studio
+          S=$(date +%s)
+          npm install --no-audit --no-fund 2>&1 | tail -3
+          E=$(date +%s)
+          echo "make-3d-video studio npm install: $((E-S))s, node_modules $(du -sh node_modules | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time the python packages
+        run: |
+          S=$(date +%s)
+          python3 -m pip install -q --break-system-packages numpy scipy 2>&1 | tail -3
+          E=$(date +%s)
+          echo "pip numpy+scipy: $((E-S))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -c "import numpy, scipy; print('numpy', numpy.__version__, 'scipy', scipy.__version__)"
+      - name: Smoke test that a headless page can be drawn
+        run: |
+          cd /tmp/kaz/kit
+          cat > /tmp/smoke.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const b = await chromium.launch();
+          const p = await b.newPage();
+          await p.setContent('<canvas id=c width=200 height=200></canvas><script>const x=document.getElementById("c").getContext("webgl2");window.ok=!!x;<\/script>');
+          const ok = await p.evaluate(() => window.ok);
+          console.log('webgl2 in headless chromium:', ok);
+          await b.close();
+          JS
+          S=$(date +%s); node /tmp/smoke.mjs; E=$(date +%s)
+          echo "smoke test: $((E-S))s" | tee -a "$GITHUB_STEP_SUMMARY"
