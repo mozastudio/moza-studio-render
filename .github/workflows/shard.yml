@@ -7,6 +7,10 @@ on:
         description: "How many shards"
         required: false
         default: "16"
+      zip:
+        description: "Project zip name (in projects/)"
+        required: false
+        default: "anadfa3-reel"
       seconds:
         description: "Film length in seconds"
         required: false
@@ -58,6 +62,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           TOTAL: ${{ needs.prepare.outputs.seconds }}
+          ZIPNAME: ${{ inputs.zip }}
         run: bash scripts/shard.sh
       - uses: actions/upload-artifact@v4
         with:
