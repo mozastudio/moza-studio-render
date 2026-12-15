@@ -57,8 +57,11 @@ jobs:
       - name: Extract check frames
         run: |
           mkdir -p checks
-          for t in 3.0 7.90 18.60 18.70 18.98 30.97 37.26 37.36 40.0 41.64 51.33 55.92 56.02 64.70; do
-            ffmpeg -y -v error -ss "$t" -i out/final.mp4 -frames:v 1 checks/frame-$t.png
+          i=1
+          for t in 3.94 11.25 18.57 26.25 34.08 41.23 48.72 56.05 63.72 71.3; do
+            n=$(printf "%02d" $i)
+            ffmpeg -y -v error -ss "$t" -i out/final.mp4 -frames:v 1 "checks/frame-$n-$t.png"
+            i=$((i+1))
           done
           ls -la checks
 
