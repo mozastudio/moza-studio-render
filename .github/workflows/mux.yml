@@ -1,0 +1,64 @@
+name: mux
+on:
+  workflow_dispatch:
+    inputs:
+      film:
+        description: "File in the repo root to finish"
+        required: true
+        default: "joined-adfa3.mp4"
+      project:
+        description: "Project zip name in projects/ (for the narration)"
+        required: true
+        default: "anadfa3-v2"
+      out:
+        description: "Output file name"
+        required: true
+        default: "ana-adfa3-final.mp4"
+jobs:
+  mux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - name: Find the voice and the logo
+        run: |
+          rm -rf /tmp/reel && mkdir -p /tmp/reel
+          unzip -q -o $(ls projects/*"${{ inputs.project }}"*.zip | head -1) -d /tmp/reel
+          find /tmp/reel -name 'narration.*' -printf '%s %p\n'
+          ls -l branding/ | head
+      - name: Mux the voice, add the room floor, stamp the logo
+        run: |
+          set -euo pipefail
+          AUDIO=$(find /tmp/reel -name 'narration.*' | head -1)
+          LOGO=$(ls branding/*logo-white*.png | head -1)
+          SRC="${{ inputs.film }}"
+          echo "audio=$AUDIO logo=$LOGO src=$SRC"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "$AUDIO"
+          DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC")
+          ffmpeg -y -i "$SRC" -i "$AUDIO" -i "$LOGO" -filter_complex \
+          "[1:a]highpass=f=85,lowpass=f=11000,acompressor=threshold=-18dB:ratio=3:attack=8:release=180:makeup=3,aecho=0.9:0.55:18:0.06,alimiter=limit=0.95[voice];\
+          anoisesrc=color=brown:amplitude=0.0015:d=$DUR[room];\
+          [voice][room]amix=inputs=2:duration=first:weights=1 0.35[aout];\
+          [2:v]scale=53:100,format=rgba[lg];[0:v][lg]overlay=32:H-100-32[v]" \
+            -map "[v]" -map "[aout]" -c:v libx264 -preset ultrafast -crf 21 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest "${{ inputs.out }}"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "${{ inputs.out }}"
+          ls -lh "${{ inputs.out }}"
+      - name: Upload to gofile
+        run: |
+          set -e
+          F="${{ inputs.out }}"
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          cat /tmp/gofile.json | head -c 400
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          echo "GOFILE_LINK=$LINK"
+          {
+            echo "## gofile link"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "file: $F ($(du -h "$F" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
