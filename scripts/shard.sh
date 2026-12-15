@@ -12,7 +12,7 @@ unzip -q -o "$(ls "$ROOT"/projects/*stickman-reel.zip | head -1)" -d /tmp/reel
 cd /tmp/reel
 PLAN=$(find . -name plan.json | head -1)
 WORDS=$(find . -name words.json | head -1)
-AUDIO=$(find . -name 'narration.wav' | head -1)
+AUDIO=$(find . -name 'narration.*' | head -1)
 
 # a shim so the build's own render call carries the shard's range
 REAL_NPX=$(command -v npx)
@@ -29,7 +29,11 @@ chmod +x /tmp/shim/npx
 export PATH="/tmp/shim:$PATH"
 
 set +e
-node "$ROOT/.claude/skills/khaam-stickman/scripts/build.mjs" film "$PLAN" --words "$WORDS" --audio "$AUDIO"
+SKILLDIR="$ROOT/.claude/skills/khaam-stickman"
+[ -d "$(dirname "$PLAN")/../.claude/skills/khaam-stickman" ] && SKILLDIR="$(cd "$(dirname "$PLAN")/.." && pwd)/.claude/skills/khaam-stickman"
+[ -d ".claude/skills/khaam-stickman" ] && SKILLDIR="$PWD/.claude/skills/khaam-stickman"
+echo "skill=$SKILLDIR"
+node "$SKILLDIR/scripts/build.mjs" film "$PLAN" --words "$WORDS" --audio "$AUDIO"
 RC=$?
 set -e
 echo "build exit=$RC"
