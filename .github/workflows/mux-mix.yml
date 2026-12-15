@@ -1,0 +1,68 @@
+name: mux-mix
+on:
+  workflow_dispatch:
+    inputs:
+      film:
+        description: "File in the repo root to finish"
+        required: true
+        default: "joined-dallah.mp4"
+      project:
+        description: "Project zip name in projects/ (for the finished mix)"
+        required: true
+        default: "dallah"
+      out:
+        description: "Output file name"
+        required: true
+        default: "dallah-final.mp4"
+jobs:
+  mux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - name: Unpack the project and find the mix and the logo
+        run: |
+          rm -rf /tmp/reel && mkdir -p /tmp/reel
+          PZ=$(ls projects/*"${{ inputs.project }}"*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$PZ" ]; then
+            cat $(ls projects/*"${{ inputs.project }}"*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/project.zip
+            PZ=/tmp/project.zip
+            echo "reassembled project zip"
+          fi
+          echo "project=$PZ"
+          unzip -q -o "$PZ" -d /tmp/reel
+          find /tmp/reel -name '*.wav' -printf '%s %p\n' | sort -nr
+          ls -l branding/ | head
+      - name: Mux the finished mix and stamp the logo
+        run: |
+          set -euo pipefail
+          MIX=$(find /tmp/reel -name '*المزيج*' -o -name 'mix*.wav' | head -1)
+          [ -n "$MIX" ] || { echo "no mix file in the bundle"; exit 1; }
+          LOGO=$(ls branding/*logo-white*.png | head -1)
+          SRC="${{ inputs.film }}"
+          echo "mix=$MIX logo=$LOGO src=$SRC"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "$MIX"
+          ffmpeg -y -i "$SRC" -i "$MIX" -i "$LOGO" -filter_complex \
+          "[2:v]scale=53:100,format=rgba[lg];[0:v][lg]overlay=32:H-100-32[v]" \
+            -map "[v]" -map 1:a -c:v libx264 -preset ultrafast -crf 21 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest "${{ inputs.out }}"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "${{ inputs.out }}"
+          ffmpeg -hide_banner -i "${{ inputs.out }}" -af ebur128=framelog=quiet -f null - 2>&1 | tail -6 || true
+          ls -lh "${{ inputs.out }}"
+      - name: Upload to gofile
+        run: |
+          set -e
+          F="${{ inputs.out }}"
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          echo "GOFILE_LINK=$LINK"
+          {
+            echo "## gofile link"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "file: $F ($(du -h "$F" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
