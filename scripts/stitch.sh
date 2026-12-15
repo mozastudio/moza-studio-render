@@ -32,8 +32,9 @@ exec "$REAL_NPX" "\${args[@]}"
 EOF
 chmod +x /tmp/shim/npx
 export PATH="/tmp/shim:$PATH"
-SKILLDIR="$ROOT/.claude/skills/khaam-stickman"
-[ -d ".claude/skills/khaam-stickman" ] && SKILLDIR="$PWD/.claude/skills/khaam-stickman"
+SKILLDIR="$PWD/.claude/skills/khaam-stickman"
+[ -d "$SKILLDIR" ] || SKILLDIR="$ROOT/.claude/skills/khaam-stickman"
+echo "skill=$SKILLDIR"
 node "$SKILLDIR/scripts/build.mjs" film "$PLAN" --words "$WORDS" --audio "$AUDIO" || echo "build exited non-zero, continuing if the mix exists"
 
 MIX=$(find . -path '*.stickman*' -name 'final.wav' | head -1)
