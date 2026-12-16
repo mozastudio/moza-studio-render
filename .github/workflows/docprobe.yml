@@ -29,7 +29,4 @@ jobs:
           ls -lh out/ || true
           D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/part-0.mp4 || echo 0)
           echo "duration=$D" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -c "
-d=float('$D')
-print('range honoured' if d < 30 else 'FULL RENDER, range ignored')
-" | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -v d="$D" 'BEGIN { if (d+0 < 30) print "range honoured"; else print "FULL RENDER, range ignored" }' | tee -a "$GITHUB_STEP_SUMMARY"
