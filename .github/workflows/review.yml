@@ -1,0 +1,72 @@
+name: review
+on:
+  workflow_dispatch:
+    inputs:
+      gofile:
+        description: "gofile download page URL or content code"
+        required: true
+        default: "https://gofile.io/d/NMqdNAJL"
+      times:
+        description: "Comma separated seconds, one per scene"
+        required: true
+        default: "5.08,14.62,28.97"
+      dir:
+        description: "Folder in the repo to put the stills in"
+        required: false
+        default: "frames/franklin"
+permissions:
+  contents: write
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Download the film from gofile
+        env:
+          GOFILE: ${{ inputs.gofile }}
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          CODE=$(echo "$GOFILE" | sed 's#.*/d/##' | cut -d'?' -f1 | cut -d'/' -f1)
+          echo "## gofile download" >> "$S"
+          echo "code=$CODE" >> "$S"
+          ACC=$(curl -s -X POST https://api.gofile.io/accounts)
+          echo "account_response=${ACC:0:200}" >> "$S"
+          TOKEN=$(echo "$ACC" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['token'])" || true)
+          echo "token_len=${#TOKEN}" >> "$S"
+          curl -s -H "Authorization: Bearer $TOKEN" "https://api.gofile.io/contents/$CODE?wt=4fd6sg89d7s6" -o /tmp/g.json
+          head -c 600 /tmp/g.json >> "$S"; echo >> "$S"
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/g.json'));data=d.get('data') or {};kids=data.get('children') or {};first=list(kids.values())[0] if kids else data;print(first.get('link') or '')" || true)
+          echo "link=$LINK" >> "$S"
+          [ -n "$LINK" ] || { echo "no download link" >> "$S"; exit 1; }
+          curl -L --retry 3 --retry-delay 5 -o film.mp4 "$LINK"
+          ls -lh film.mp4 >> "$S"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 film.mp4 | tee -a "$S"
+      - name: Cut one frame per scene
+        env:
+          TIMES: ${{ inputs.times }}
+          DIR: ${{ inputs.dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$DIR"
+          rm -f "$DIR"/scene-*.jpg
+          i=0
+          for t in $(echo "$TIMES" | tr ',' ' '); do
+            i=$((i+1))
+            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i film.mp4 -frames:v 1 -q:v 2 "$DIR/scene-$(printf '%02d' "$i").jpg"
+          done
+          ls "$DIR" | wc -l >> "$GITHUB_STEP_SUMMARY"
+          du -sh "$DIR" >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the stills
+        env:
+          DIR: ${{ inputs.dir }}
+        run: |
+          set -euo pipefail
+          git config user.name "moza-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add "$DIR"
+          git commit -m "review: one frame from the middle of every scene of franklin-documentary.mp4"
+          git pull --rebase --autostash origin main || true
+          git push
