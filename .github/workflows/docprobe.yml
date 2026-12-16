@@ -1,0 +1,35 @@
+name: docprobe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Render only 0-12 s through the shim
+        env:
+          SHARD: "0"
+          SHARDS: "1"
+          TOTAL: "646.5"
+          START_OVERRIDE: "0"
+          END_OVERRIDE: "12"
+        run: bash scripts/docshard.sh
+      - name: What came out
+        run: |
+          ls -lh out/ || true
+          D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/part-0.mp4 || echo 0)
+          echo "duration=$D" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -c "
+d=float('$D')
+print('range honoured' if d < 30 else 'FULL RENDER, range ignored')
+" | tee -a "$GITHUB_STEP_SUMMARY"
