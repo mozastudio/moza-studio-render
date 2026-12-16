@@ -1,0 +1,107 @@
+name: whatif
+on:
+  workflow_dispatch:
+    inputs:
+      zip:
+        description: "Bundle name in projects/"
+        required: false
+        default: "whatif"
+      out:
+        description: "Finished file name"
+        required: false
+        default: "whatif-cairo-final.mp4"
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Unpack the bundle
+        env:
+          ZIPNAME: ${{ inputs.zip }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf /downloads/whatif && sudo mkdir -p /downloads/whatif && sudo chown -R "$(id -u):$(id -g)" /downloads
+          PZ=$(ls projects/*"$ZIPNAME"*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$PZ" ]; then
+            cat $(ls projects/*"$ZIPNAME"*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/bundle.zip
+            PZ=/tmp/bundle.zip
+            echo "reassembled from parts"
+          fi
+          echo "bundle=$PZ"
+          unzip -q -o "$PZ" -d /downloads/whatif
+          ls /downloads/whatif
+          find /downloads/whatif -name plan.json
+      - name: Install check
+        run: |
+          cd /downloads/whatif/project
+          node ../khaam-whatif/scripts/install.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time the film
+        run: |
+          set -euo pipefail
+          cd /downloads/whatif/project
+          PLAN=$(find قصص -name plan.json | head -1)
+          echo "plan=$PLAN"
+          node ../khaam-whatif/scripts/build.mjs time "$PLAN" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Render the film
+        run: |
+          set -euo pipefail
+          cd /downloads/whatif/project
+          PLAN=$(find قصص -name plan.json | head -1)
+          S=$(date +%s)
+          node ../khaam-whatif/scripts/build.mjs film "$PLAN" 2>&1 | tail -60 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "film_seconds=$(( $(date +%s) - S ))" | tee -a "$GITHUB_STEP_SUMMARY"
+          find جاهز -maxdepth 2 -type f -printf '%s %p\n' | sort -nr | head -20
+      - name: The checks the bundle asks for
+        run: |
+          set -euo pipefail
+          cd /downloads/whatif/project
+          R=$(find جاهز -name 'تقرير.json' | head -1)
+          echo "report=$R"
+          python3 -m json.tool "$R" | tee -a "$GITHUB_STEP_SUMMARY" || cat "$R"
+          for f in العنوان.txt الوصف.txt "سؤال التعليقات.txt"; do
+            P=$(find جاهز -name "$f" | head -1)
+            if [ -n "$P" ]; then echo "----- $f" >> "$GITHUB_STEP_SUMMARY"; cat "$P" >> "$GITHUB_STEP_SUMMARY"; echo >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - name: Upload the film
+        env:
+          OUT: ${{ inputs.out }}
+        run: |
+          set -euo pipefail
+          cd /downloads/whatif/project
+          MP4=$(find جاهز -name '*.mp4' -size +1M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "mp4=$MP4"
+          cp "$MP4" "/tmp/$OUT"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "/tmp/$OUT"
+          ffprobe -v error -select_streams a -show_entries stream=codec_name,channels,sample_rate -of default=nw=1 "/tmp/$OUT"
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@/tmp/$OUT" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          THUMB=$(find جاهز -name '*.jpg' -path '*جاهز*' | head -1)
+          TLINK=""
+          if [ -n "$THUMB" ]; then
+            cp "$THUMB" /tmp/thumb.jpg
+            curl -s -F "file=@/tmp/thumb.jpg" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile-thumb.json
+            TLINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile-thumb.json'));print(d['data']['downloadPage'])" || true)
+          fi
+          echo "GOFILE_LINK=$LINK"
+          echo "GOFILE_THUMB=$TLINK"
+          {
+            echo "## whatif film"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "thumb: $TLINK"
+            echo ""
+            echo "file: $OUT ($(du -h "/tmp/$OUT" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
