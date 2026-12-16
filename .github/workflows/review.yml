@@ -36,7 +36,10 @@ jobs:
           S="$GITHUB_STEP_SUMMARY"
           if [ -n "$SRC" ]; then
             echo "direct link given" >> "$S"
-            curl -L --retry 3 --retry-delay 5 -o film.mp4 "$SRC"
+            UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+            curl -sL -o film.mp4 -w "http=%{http_code} size=%{size_download}\n" -H "User-Agent: $UA" -H "Referer: https://gofile.io/" -H "Accept: */*" "$SRC" | tee -a "$S"
+            echo "first bytes:" >> "$S"
+            head -c 300 film.mp4 >> "$S"; echo >> "$S"
             ls -lh film.mp4 >> "$S"
             ffprobe -v error -show_entries format=duration,size -of default=nw=1 film.mp4 | tee -a "$S"
             exit 0
