@@ -47,6 +47,21 @@ jobs:
         run: |
           cd /downloads/wifstudio/project
           node ../khaam-whatif/scripts/install.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Give the build the wav its word timings name
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          cd /downloads/wifstudio/project
+          D=$(dirname "$(find صوت -name words.json | head -1)")
+          SRC=$(find "$D" -name 'narration.mp3' -o -name 'narration.wav' | head -1)
+          echo "narration=$SRC" >> "$S"
+          ffprobe -v error -show_entries stream=codec_name,channels,sample_rate -of default=nw=1 "$SRC" | tee -a "$S"
+          if [ ! -f "$D/narration.wav" ]; then
+            echo "words.json names narration.wav but the bundle shipped only the mp3; converting the same audio" >> "$S"
+            ffmpeg -hide_banner -loglevel error -y -i "$SRC" -ar 48000 -ac 2 -c:a pcm_s16le "$D/narration.wav"
+          fi
+          ffprobe -v error -show_entries format=duration -of default=nw=1 "$D/narration.wav" | tee -a "$S"
+          ls -l "$D" | tee -a "$S"
       - name: Time the film
         run: |
           set -euo pipefail
