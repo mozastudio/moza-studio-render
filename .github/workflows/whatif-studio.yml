@@ -1,0 +1,133 @@
+name: whatif-studio
+on:
+  workflow_dispatch:
+    inputs:
+      zip:
+        description: "Bundle name in projects/"
+        required: false
+        default: "whatif-studio-render-bundle"
+      out:
+        description: "Finished file name"
+        required: false
+        default: "whatif-studio-final.mp4"
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Unpack the bundle as it is
+        env:
+          ZIPNAME: ${{ inputs.zip }}
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          sudo rm -rf /downloads/wifstudio && sudo mkdir -p /downloads/wifstudio && sudo chown -R "$(id -u):$(id -g)" /downloads
+          PZ=$(ls projects/*"$ZIPNAME"*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$PZ" ]; then
+            cat $(ls projects/*"$ZIPNAME"*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/bundle.zip
+            PZ=/tmp/bundle.zip
+          fi
+          echo "bundle=$PZ" >> "$S"
+          unzip -q -o "$PZ" -d /downloads/wifstudio
+          find /downloads/wifstudio -type f | sed 's#/downloads/wifstudio/##' | sort >> "$S"
+          ls /downloads/wifstudio/khaam-whatif/kit
+      - name: Install check, using the skill folder from the bundle
+        run: |
+          cd /downloads/wifstudio/project
+          node ../khaam-whatif/scripts/install.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Time the film
+        run: |
+          set -euo pipefail
+          cd /downloads/wifstudio/project
+          PLAN=$(find قصص -name plan.json | head -1)
+          echo "plan=$PLAN"
+          node ../khaam-whatif/scripts/build.mjs time "$PLAN" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Render the film
+        run: |
+          set -euo pipefail
+          cd /downloads/wifstudio/project
+          PLAN=$(find قصص -name plan.json | head -1)
+          S=$(date +%s)
+          node ../khaam-whatif/scripts/build.mjs film "$PLAN" 2>&1 | tail -40 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "film_seconds=$(( $(date +%s) - S ))" | tee -a "$GITHUB_STEP_SUMMARY"
+          find جاهز -maxdepth 2 -type f -printf '%s %p\n' | sort -nr | head -12
+      - name: The checks the bundle asks for
+        run: |
+          set -euo pipefail
+          cd /downloads/wifstudio/project
+          R=$(find جاهز -name 'تقرير.json' | head -1)
+          python3 -m json.tool "$R" | tee -a "$GITHUB_STEP_SUMMARY" || cat "$R"
+          for f in العنوان.txt الوصف.txt "سؤال التعليقات.txt"; do
+            P=$(find جاهز -name "$f" | head -1)
+            if [ -n "$P" ]; then echo "----- $f" >> "$GITHUB_STEP_SUMMARY"; cat "$P" >> "$GITHUB_STEP_SUMMARY"; echo >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - name: Frames to look at
+        run: |
+          set -euo pipefail
+          cd /downloads/wifstudio/project
+          MP4=$(find جاهز -name '*.mp4' -size +1M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "mp4=$MP4" >> "$GITHUB_STEP_SUMMARY"
+          ffprobe -v error -show_entries format=duration -of default=nw=1 "$MP4" | tee -a "$GITHUB_STEP_SUMMARY"
+          ffprobe -v error -select_streams v -show_entries stream=width,height,r_frame_rate -of default=nw=1 "$MP4" | tee -a "$GITHUB_STEP_SUMMARY"
+          D=/downloads/frames/whatif-studio
+          rm -rf "$D" && mkdir -p "$D"
+          i=0
+          for t in 3 12 21 30 39 48 56; do
+            i=$((i+1))
+            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i "$MP4" -frames:v 1 -q:v 3 "$D/shot-$i-at-$t.jpg"
+          done
+          SHEET=$(find جاهز -name 'ورقة كل ثانية.jpg' | head -1)
+          if [ -n "$SHEET" ]; then cp "$SHEET" "$D/every-second.jpg"; fi
+          ls -lh "$D" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload the film
+        env:
+          OUT: ${{ inputs.out }}
+        run: |
+          set -euo pipefail
+          cd /downloads/wifstudio/project
+          MP4=$(find جاهز -name '*.mp4' -size +1M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          cp "$MP4" "/tmp/$OUT"
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@/tmp/$OUT" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          THUMB=$(find جاهز -name '*.jpg' | head -1)
+          TLINK=""
+          if [ -n "$THUMB" ]; then
+            cp "$THUMB" /tmp/thumb.jpg
+            curl -s -F "file=@/tmp/thumb.jpg" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile-thumb.json
+            TLINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile-thumb.json'));print(d['data']['downloadPage'])" || true)
+          fi
+          echo "GOFILE_LINK=$LINK"
+          {
+            echo "## whatif studio film"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "thumb: $TLINK"
+            echo ""
+            echo "file: $OUT ($(du -h "/tmp/$OUT" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the frames
+        run: |
+          set -euo pipefail
+          mkdir -p frames/whatif-studio
+          cp /downloads/frames/whatif-studio/* frames/whatif-studio/ 2>/dev/null || true
+          git config user.name "moza-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add frames/whatif-studio
+          git commit -m "whatif studio: frames from the finished film for a look"
+          git pull --rebase --autostash origin main || true
+          git push
