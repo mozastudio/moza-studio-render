@@ -1,0 +1,86 @@
+name: render-frames
+on:
+  workflow_dispatch:
+    inputs:
+      dir:
+        description: "Folder in the repo for the stills"
+        required: false
+        default: "frames/franklin"
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Unpack the project
+        run: |
+          set -euo pipefail
+          sudo rm -rf /downloads/franklin-khaam && sudo mkdir -p /downloads/franklin-khaam && sudo chown -R "$(id -u):$(id -g)" /downloads
+          PZ=$(ls projects/*franklin*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$PZ" ]; then
+            cat $(ls projects/*franklin*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/franklin.zip
+            PZ=/tmp/franklin.zip
+            echo "reassembled from parts"
+          fi
+          unzip -q -o "$PZ" -d /downloads/franklin-khaam
+          ls /downloads/franklin-khaam | head
+      - name: Install the documentary skill
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/skill && mkdir -p /tmp/skill
+          SZ=$(ls vendor/*khaam-documentary*.zip | head -1)
+          unzip -q -o "$SZ" -d /tmp/skill
+          cd /downloads/franklin-khaam
+          node /tmp/skill/khaam-documentary/scripts/install.mjs --to .
+      - name: Fill the picture names the plan expects
+        run: python3 scripts/fill-pictures.py /downloads/franklin-khaam
+      - name: Build and render
+        run: |
+          set -euo pipefail
+          cd /downloads/franklin-khaam
+          S=$(date +%s)
+          node .claude/skills/khaam-documentary/scripts/build.mjs documentary.json
+          echo "render_seconds=$(( $(date +%s) - S ))" >> "$GITHUB_STEP_SUMMARY"
+          find /downloads/franklin-khaam -maxdepth 1 -name '*.mp4' -printf '%s %p\n'
+      - name: Cut one frame per scene
+        env:
+          DIR: ${{ inputs.dir }}
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          MP4=$(find /downloads/franklin-khaam -maxdepth 1 -name '*.mp4' -size +10M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "mp4=$MP4" >> "$S"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$MP4" | tee -a "$S"
+          python3 -c "import json,collections;d=json.load(open('/downloads/franklin-khaam/documentary.json',encoding='utf-8'));ps={p['n']:p for p in d['paragraphs']};byp=collections.defaultdict(list);[byp[s.get('p')].append(i) for i,s in enumerate(d['scenes'],1)];rows=[];[rows.append((i,round(ps[q]['start']+(ps[q]['end']-ps[q]['start'])/len(idx)*(j+0.5),2))) for q,idx in byp.items() for j,i in enumerate(idx)];rows.sort();print(','.join(str(t) for _,t in rows))" > times.txt
+          echo "scenes=$(tr ',' '\n' < times.txt | wc -l)" >> "$S"
+          mkdir -p "$DIR"
+          rm -f "$DIR"/scene-*.jpg
+          i=0
+          for t in $(tr ',' ' ' < times.txt); do
+            i=$((i+1))
+            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i "$MP4" -frames:v 1 -q:v 3 "$DIR/scene-$(printf '%02d' "$i").jpg"
+          done
+          ls "$DIR" | wc -l >> "$S"
+          du -sh "$DIR" >> "$S"
+      - name: Commit the stills
+        env:
+          DIR: ${{ inputs.dir }}
+        run: |
+          set -euo pipefail
+          git config user.name "moza-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add "$DIR"
+          git commit -m "review: one still per scene, cut from a fresh render of the approved project"
+          git pull --rebase --autostash origin main || true
+          git push
