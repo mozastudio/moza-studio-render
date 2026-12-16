@@ -6,6 +6,10 @@ on:
         description: "gofile download page URL or content code"
         required: true
         default: "https://gofile.io/d/NMqdNAJL"
+      src:
+        description: "Direct download URL for the film (skips the gofile API when given)"
+        required: false
+        default: ""
       times:
         description: "Comma separated seconds, one per scene (blank = work them out from the project plan)"
         required: false
@@ -26,9 +30,17 @@ jobs:
       - name: Download the film from gofile
         env:
           GOFILE: ${{ inputs.gofile }}
+          SRC: ${{ inputs.src }}
         run: |
           set -euo pipefail
           S="$GITHUB_STEP_SUMMARY"
+          if [ -n "$SRC" ]; then
+            echo "direct link given" >> "$S"
+            curl -L --retry 3 --retry-delay 5 -o film.mp4 "$SRC"
+            ls -lh film.mp4 >> "$S"
+            ffprobe -v error -show_entries format=duration,size -of default=nw=1 film.mp4 | tee -a "$S"
+            exit 0
+          fi
           CODE=$(echo "$GOFILE" | sed 's#.*/d/##' | cut -d'?' -f1 | cut -d'/' -f1)
           echo "## gofile download" >> "$S"
           echo "code=$CODE" >> "$S"
@@ -91,7 +103,7 @@ jobs:
           [ -n "$TIMES" ] || TIMES=$(cat times.txt)
           for t in $(echo "$TIMES" | tr ',' ' '); do
             i=$((i+1))
-            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i film.mp4 -frames:v 1 -q:v 2 "$DIR/scene-$(printf '%02d' "$i").jpg"
+            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i film.mp4 -frames:v 1 -q:v 3 "$DIR/scene-$(printf '%02d' "$i").jpg"
           done
           ls "$DIR" | wc -l >> "$GITHUB_STEP_SUMMARY"
           du -sh "$DIR" >> "$GITHUB_STEP_SUMMARY"
