@@ -14,7 +14,7 @@ jobs:
       - name: Unpack the project
         run: |
           set -euo pipefail
-          rm -rf /tmp/proj && mkdir -p /tmp/proj
+          rm -rf /downloads/franklin-khaam && mkdir -p /downloads/franklin-khaam
           PZ=$(ls projects/*franklin*.zip 2>/dev/null | head -1 || true)
           if [ -z "$PZ" ]; then
             cat $(ls projects/*franklin*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/franklin.zip
@@ -22,10 +22,10 @@ jobs:
             echo "reassembled from parts"
           fi
           echo "project=$PZ"
-          unzip -q -o "$PZ" -d /tmp/proj
-          ls -la /tmp/proj
-          ls /tmp/proj/صور | head -5
-          ls /tmp/proj/صور | wc -l
+          unzip -q -o "$PZ" -d /downloads/franklin-khaam
+          ls -la /downloads/franklin-khaam
+          ls /downloads/franklin-khaam/صور | head -5
+          ls /downloads/franklin-khaam/صور | wc -l
       - name: Install the documentary skill into the project
         run: |
           set -euo pipefail
@@ -34,21 +34,21 @@ jobs:
           echo "skill zip=$SZ"
           unzip -q -o "$SZ" -d /tmp/skill
           ls /tmp/skill
-          cd /tmp/proj
+          cd /downloads/franklin-khaam
           node /tmp/skill/khaam-documentary/scripts/install.mjs --to .
           ls -la .claude/skills/
       - name: Build and render
         run: |
           set -euo pipefail
-          cd /tmp/proj
+          cd /downloads/franklin-khaam
           node --version
           node .claude/skills/khaam-documentary/scripts/build.mjs documentary.json
-          ls -lh /tmp/proj/*.mp4 || true
-          find /tmp/proj -name '*.mp4' -size +1M -printf '%s %p\n'
+          ls -lh /downloads/franklin-khaam/*.mp4 || true
+          find /downloads/franklin-khaam -name '*.mp4' -size +1M -printf '%s %p\n'
       - name: Upload to gofile
         run: |
           set -e
-          F=$(find /tmp/proj -name '*.mp4' -size +1M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          F=$(find /downloads/franklin-khaam -name '*.mp4' -size +1M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
           echo "file=$F"
           cp "$F" /tmp/franklin-documentary.mp4
           ffprobe -v error -show_entries format=duration,size -of default=nw=1 /tmp/franklin-documentary.mp4
