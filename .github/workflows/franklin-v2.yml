@@ -1,0 +1,119 @@
+name: franklin-v2
+on:
+  workflow_dispatch:
+    inputs:
+      out:
+        description: "Finished file name"
+        required: false
+        default: "franklin-1080p-captions.mp4"
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip fonts-dejavu-core
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Unpack both halves of the bundle
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          PROJ=/downloads/franklin-v2
+          sudo rm -rf "$PROJ" && sudo mkdir -p "$PROJ" && sudo chown -R "$(id -u):$(id -g)" /downloads
+          for half in a b; do
+            PARTS=$(ls projects/fv2${half}.zip.part* 2>/dev/null | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-)
+            echo "half $half parts:" >> "$S"
+            ls projects/fv2${half}.zip.part* >> "$S"
+            cat $PARTS > /tmp/fv2${half}.zip
+            unzip -q -o /tmp/fv2${half}.zip -d "$PROJ"
+          done
+          ls "$PROJ" >> "$S"
+          ls "$PROJ"/صور | wc -l >> "$S"
+      - name: Install the documentary skill
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/skill && mkdir -p /tmp/skill
+          SZ=$(ls vendor/*khaam-documentary*.zip | head -1)
+          unzip -q -o "$SZ" -d /tmp/skill
+          cd /downloads/franklin-v2
+          node /tmp/skill/khaam-documentary/scripts/install.mjs --to .
+          ls -la .claude/skills/
+          ls .claude/skills/khaam-documentary/fonts
+      - name: Build the film
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          cd /downloads/franklin-v2
+          ST=$(date +%s)
+          node .claude/skills/khaam-documentary/scripts/build.mjs documentary.json | tee /tmp/build.log
+          echo "build_seconds=$(( $(date +%s) - ST ))" >> "$S"
+          MP4=$(find /downloads/franklin-v2 -maxdepth 1 -name '*.mp4' -size +10M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "built=$MP4" >> "$S"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$MP4" | tee -a "$S"
+      - name: Burn the captions
+        env:
+          OUT: ${{ inputs.out }}
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          cd /downloads/franklin-v2
+          MP4=$(find . -maxdepth 1 -name '*.mp4' -size +10M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "source=$MP4" >> "$S"
+          ST=$(date +%s)
+          ffmpeg -hide_banner -y -i "$MP4" \
+            -vf "subtitles=captions.ass:fontsdir=.claude/skills/khaam-documentary/fonts" \
+            -c:v libx264 -crf 18 -preset medium -c:a copy -movflags +faststart "/tmp/$OUT" 2>&1 | tail -5
+          echo "burn_seconds=$(( $(date +%s) - ST ))" >> "$S"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "/tmp/$OUT" | tee -a "$S"
+          ffprobe -v error -select_streams v -show_entries stream=width,height,codec_name -of default=nw=1 "/tmp/$OUT" | tee -a "$S"
+          ls -lh "/tmp/$OUT" | tee -a "$S"
+      - name: Cut check frames from the captioned film
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          OUT="${{ inputs.out }}"
+          mkdir -p frames/franklin-v2
+          rm -f frames/franklin-v2/*.jpg
+          i=0
+          for t in 2.5 60 300 540 681; do
+            i=$((i+1))
+            ffmpeg -hide_banner -loglevel error -y -ss "$t" -i "/tmp/$OUT" -frames:v 1 -q:v 3 "frames/franklin-v2/check-$i-at-$t.jpg"
+          done
+          ls -lh frames/franklin-v2 | tee -a "$S"
+      - name: Upload the captioned film
+        env:
+          OUT: ${{ inputs.out }}
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          F="/tmp/$OUT"
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV" >> "$S"
+          curl -s -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          echo "GOFILE_LINK=$LINK"
+          {
+            echo "## franklin v2, captions burned"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "file: $OUT ($(du -h "$F" | cut -f1))"
+          } >> "$S"
+      - name: Commit the check frames
+        run: |
+          set -euo pipefail
+          git config user.name "moza-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add frames/franklin-v2
+          git commit -m "franklin v2: frames from the captioned film for a look"
+          git pull --rebase --autostash origin main || true
+          git push
