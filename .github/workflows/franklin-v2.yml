@@ -66,6 +66,9 @@ jobs:
           set -euo pipefail
           S="$GITHUB_STEP_SUMMARY"
           cd /downloads/franklin-v2
+          # captions at 62 px for phone legibility (was 46)
+          sed -i 's/^Style: Cap,Amiri,46,/Style: Cap,Amiri,62,/' captions.ass
+          grep -m1 '^Style: Cap' captions.ass >> "$S"
           MP4=$(find . -maxdepth 1 -name '*.mp4' -size +10M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
           echo "source=$MP4" >> "$S"
           ST=$(date +%s)
