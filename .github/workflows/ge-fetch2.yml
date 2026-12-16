@@ -1,0 +1,71 @@
+name: ge-fetch2
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "YouTube video id"
+        required: true
+        default: "qQXAcs2chlk"
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg curl
+          python3 -m pip install -q -U yt-dlp
+          yt-dlp --version
+      - name: Download the film
+        run: |
+          VID="${{ inputs.video }}"
+          FMT="bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]"
+          : > probe.txt
+          for CL in default tv web_embedded android_vr ios mweb; do
+            echo "=== player_client=$CL" >> probe.txt
+            if yt-dlp --no-playlist --retries 5 --fragment-retries 5 -N 4 --extractor-args "youtube:player_client=$CL" -f "$FMT" --merge-output-format mp4 -o "ge-master.%(ext)s" "https://www.youtube.com/watch?v=$VID" > /tmp/dl.log 2>&1; then
+              echo "SUCCESS client=$CL" >> probe.txt
+              break
+            else
+              tail -4 /tmp/dl.log >> probe.txt
+            fi
+          done
+          ls -l ge-master.mp4 >> probe.txt 2>&1 || echo "NO FILE" >> probe.txt
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height -of default=nw=1 ge-master.mp4 >> probe.txt 2>&1 || true
+          {
+            echo "## probe"
+            echo '```'
+            cat probe.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Captions
+        run: |
+          yt-dlp --skip-download --write-auto-subs --sub-langs en --sub-format vtt -o "ge" "https://www.youtube.com/watch?v=${{ inputs.video }}" > /tmp/subs.log 2>&1 || tail -3 /tmp/subs.log
+          cp ge*.vtt ge-captions.vtt 2>/dev/null || true
+          ls -l ge-captions.vtt >> "$GITHUB_STEP_SUMMARY" 2>&1 || echo "no captions" >> "$GITHUB_STEP_SUMMARY"
+      - name: Hand back a link
+        if: hashFiles('ge-master.mp4') != ''
+        run: |
+          set -e
+          F=ge-master.mp4
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          curl -s -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/up.json
+          head -c 300 /tmp/up.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/up.json'));print(d['data']['downloadPage'])")
+          echo "GOFILE_LINK=$LINK" >> probe.txt
+          echo "LINK: $LINK" >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit the probe results
+        if: always()
+        run: |
+          git config user.name "probe"
+          git config user.email "probe@users.noreply.github.com"
+          mkdir -p probe
+          cp probe.txt probe/probe.txt || true
+          cp ge-captions.vtt probe/ge-captions.vtt 2>/dev/null || true
+          git add probe
+          git commit -m "probe: master fetch" || echo "nothing to commit"
+          git push || echo "push skipped"
