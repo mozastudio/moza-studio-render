@@ -1,0 +1,83 @@
+name: docshard
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: "How many ranges to split the film into"
+        required: false
+        default: "4"
+      total:
+        description: "Film length in seconds"
+        required: false
+        default: "646.5"
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/hyperframes
+          key: hyperframes-0.8.225-browser
+      - run: npx --yes hyperframes@0.8.225 browser ensure
+      - name: Render this range
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+          TOTAL: ${{ inputs.total }}
+        run: bash scripts/docshard.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docpart-${{ matrix.shard }}
+          path: out/part-*.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+  join:
+    needs: shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: docpart-*
+          merge-multiple: true
+      - name: Concatenate the ranges
+        run: |
+          set -euo pipefail
+          find "$PWD/parts" -name 'part-*.mp4' | sed 's/.*part-\([0-9]*\)\.mp4.*/\1 &/' | sort -n | cut -d' ' -f2 > list.txt
+          wc -l list.txt
+          cat list.txt
+          : > concat.txt
+          while read -r f; do echo "file '$f'" >> concat.txt; done < list.txt
+          ffmpeg -y -f concat -safe 0 -i concat.txt -c copy joined.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 joined.mp4
+          ls -lh joined.mp4
+      - name: Upload to gofile
+        run: |
+          set -e
+          F=joined.mp4
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@$F" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          echo "GOFILE_LINK=$LINK"
+          {
+            echo "## documentary, sharded"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "file: $F ($(du -h "$F" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
