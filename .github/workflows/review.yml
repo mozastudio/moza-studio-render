@@ -34,29 +34,24 @@ jobs:
         run: |
           set -euo pipefail
           S="$GITHUB_STEP_SUMMARY"
-          if [ -n "$SRC" ]; then
-            echo "direct link given" >> "$S"
-            UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-            curl -sL -o film.mp4 -w "http=%{http_code} size=%{size_download}\n" -H "User-Agent: $UA" -H "Referer: https://gofile.io/" -H "Accept: */*" "$SRC" | tee -a "$S"
-            echo "first bytes:" >> "$S"
-            head -c 300 film.mp4 >> "$S"; echo >> "$S"
-            ls -lh film.mp4 >> "$S"
-            ffprobe -v error -show_entries format=duration,size -of default=nw=1 film.mp4 | tee -a "$S"
-            exit 0
-          fi
           CODE=$(echo "$GOFILE" | sed 's#.*/d/##' | cut -d'?' -f1 | cut -d'/' -f1)
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
           echo "## gofile download" >> "$S"
           echo "code=$CODE" >> "$S"
           ACC=$(curl -s -X POST https://api.gofile.io/accounts)
-          echo "account_response=${ACC:0:200}" >> "$S"
           TOKEN=$(echo "$ACC" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['token'])" || true)
           echo "token_len=${#TOKEN}" >> "$S"
-          curl -s -H "Authorization: Bearer $TOKEN" "https://api.gofile.io/contents/$CODE?wt=4fd6sg89d7s6" -o /tmp/g.json
-          head -c 600 /tmp/g.json >> "$S"; echo >> "$S"
-          LINK=$(python3 -c "import json;d=json.load(open('/tmp/g.json'));data=d.get('data') or {};kids=data.get('children') or {};first=list(kids.values())[0] if kids else data;print(first.get('link') or '')" || true)
+          LINK="$SRC"
+          if [ -z "$LINK" ]; then
+            curl -s -H "Authorization: Bearer $TOKEN" "https://api.gofile.io/contents/$CODE?page=1&pageSize=100" -o /tmp/g.json
+            head -c 400 /tmp/g.json >> "$S"; echo >> "$S"
+            LINK=$(python3 -c "import json;d=json.load(open('/tmp/g.json'));data=d.get('data') or {};kids=data.get('children') or {};first=list(kids.values())[0] if kids else data;print(first.get('link') or data.get('link') or '')" || true)
+          fi
           echo "link=$LINK" >> "$S"
           [ -n "$LINK" ] || { echo "no download link" >> "$S"; exit 1; }
-          curl -L --retry 3 --retry-delay 5 -o film.mp4 "$LINK"
+          curl -sL -o film.mp4 -w "http=%{http_code} size=%{size_download}\n" -H "User-Agent: $UA" -H "Referer: https://gofile.io/" -H "Cookie: accountToken=$TOKEN" "$LINK" | tee -a "$S"
+          echo "first bytes:" >> "$S"
+          head -c 200 film.mp4 >> "$S"; echo >> "$S"
           ls -lh film.mp4 >> "$S"
           ffprobe -v error -show_entries format=duration,size -of default=nw=1 film.mp4 | tee -a "$S"
       - name: Work out the middle of every scene
