@@ -14,7 +14,7 @@ jobs:
       - name: Unpack the project
         run: |
           set -euo pipefail
-          rm -rf /downloads/franklin-khaam && mkdir -p /downloads/franklin-khaam
+          sudo rm -rf /downloads/franklin-khaam && sudo mkdir -p /downloads/franklin-khaam && sudo chown -R "$(id -u):$(id -g)" /downloads
           PZ=$(ls projects/*franklin*.zip 2>/dev/null | head -1 || true)
           if [ -z "$PZ" ]; then
             cat $(ls projects/*franklin*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/franklin.zip
