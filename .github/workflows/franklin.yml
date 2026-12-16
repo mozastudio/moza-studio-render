@@ -1,0 +1,66 @@
+name: franklin
+on:
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg unzip
+      - name: Unpack the project
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/proj && mkdir -p /tmp/proj
+          PZ=$(ls projects/*franklin*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$PZ" ]; then
+            cat $(ls projects/*franklin*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/franklin.zip
+            PZ=/tmp/franklin.zip
+            echo "reassembled from parts"
+          fi
+          echo "project=$PZ"
+          unzip -q -o "$PZ" -d /tmp/proj
+          ls -la /tmp/proj
+          ls /tmp/proj/صور | head -5
+          ls /tmp/proj/صور | wc -l
+      - name: Install the documentary skill into the project
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/skill && mkdir -p /tmp/skill
+          SZ=$(ls vendor/*khaam-documentary*.zip | head -1)
+          echo "skill zip=$SZ"
+          unzip -q -o "$SZ" -d /tmp/skill
+          ls /tmp/skill
+          cd /tmp/proj
+          node /tmp/skill/khaam-documentary/scripts/install.mjs --to .
+          ls -la .claude/skills/
+      - name: Build and render
+        run: |
+          set -euo pipefail
+          cd /tmp/proj
+          node --version
+          node .claude/skills/khaam-documentary/scripts/build.mjs documentary.json
+          ls -lh /tmp/proj/*.mp4 || true
+          find /tmp/proj -name '*.mp4' -size +1M -printf '%s %p\n'
+      - name: Upload to gofile
+        run: |
+          set -e
+          F=$(find /tmp/proj -name '*.mp4' -size +1M -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          echo "file=$F"
+          cp "$F" /tmp/franklin-documentary.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 /tmp/franklin-documentary.mp4
+          SRV=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          echo "server=$SRV"
+          curl -s -F "file=@/tmp/franklin-documentary.mp4" "https://$SRV.gofile.io/contents/uploadfile" -o /tmp/gofile.json
+          LINK=$(python3 -c "import json;d=json.load(open('/tmp/gofile.json'));print(d['data']['downloadPage'])" || true)
+          echo "GOFILE_LINK=$LINK"
+          {
+            echo "## franklin"
+            echo ""
+            echo "LINK: $LINK"
+            echo ""
+            echo "file: franklin-documentary.mp4 ($(du -h /tmp/franklin-documentary.mp4 | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
