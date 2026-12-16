@@ -37,6 +37,8 @@ jobs:
           cd /downloads/franklin-khaam
           node /tmp/skill/khaam-documentary/scripts/install.mjs --to .
           ls -la .claude/skills/
+      - name: Fill the picture names the plan expects
+        run: python3 scripts/fill-pictures.py /downloads/franklin-khaam
       - name: Build and render
         run: |
           set -euo pipefail
