@@ -7,9 +7,9 @@ on:
         required: true
         default: "https://gofile.io/d/NMqdNAJL"
       times:
-        description: "Comma separated seconds, one per scene"
-        required: true
-        default: "5.08,14.62,28.97"
+        description: "Comma separated seconds, one per scene (blank = work them out from the project plan)"
+        required: false
+        default: ""
       dir:
         description: "Folder in the repo to put the stills in"
         required: false
@@ -44,6 +44,41 @@ jobs:
           curl -L --retry 3 --retry-delay 5 -o film.mp4 "$LINK"
           ls -lh film.mp4 >> "$S"
           ffprobe -v error -show_entries format=duration,size -of default=nw=1 film.mp4 | tee -a "$S"
+      - name: Work out the middle of every scene
+        env:
+          TIMES: ${{ inputs.times }}
+        run: |
+          set -euo pipefail
+          S="$GITHUB_STEP_SUMMARY"
+          if [ -n "$TIMES" ]; then
+            echo "$TIMES" > times.txt
+          else
+            PZ=$(ls projects/*franklin*.zip 2>/dev/null | head -1 || true)
+            if [ -z "$PZ" ]; then
+              cat $(ls projects/*franklin*.zip.part* | awk -F".part" '{print $NF"\t"$0}' | sort -n | cut -f2-) > /tmp/project.zip
+              PZ=/tmp/project.zip
+            fi
+            rm -rf /tmp/plan && mkdir -p /tmp/plan
+            unzip -q -o "$PZ" documentary.json -d /tmp/plan
+            python3 - /tmp/plan/documentary.json > times.txt <<'PYEOF'
+          import json, sys, collections
+          d = json.load(open(sys.argv[1], encoding='utf-8'))
+          ps = {p['n']: p for p in d['paragraphs']}
+          byp = collections.defaultdict(list)
+          for i, s in enumerate(d['scenes'], 1):
+              byp[s.get('p')].append(i)
+          rows = []
+          for p, idx in byp.items():
+              st, en = ps[p]['start'], ps[p]['end']
+              step = (en - st) / len(idx)
+              for j, i in enumerate(idx):
+                  rows.append((i, round(st + step * (j + 0.5), 2)))
+          rows.sort()
+          print(','.join(str(t) for _, t in rows))
+          PYEOF
+          fi
+          echo "scenes=$(tr ',' '\n' < times.txt | wc -l)" >> "$S"
+          echo "times=$(cat times.txt)" >> "$S"
       - name: Cut one frame per scene
         env:
           TIMES: ${{ inputs.times }}
@@ -53,6 +88,7 @@ jobs:
           mkdir -p "$DIR"
           rm -f "$DIR"/scene-*.jpg
           i=0
+          [ -n "$TIMES" ] || TIMES=$(cat times.txt)
           for t in $(echo "$TIMES" | tr ',' ' '); do
             i=$((i+1))
             ffmpeg -hide_banner -loglevel error -y -ss "$t" -i film.mp4 -frames:v 1 -q:v 2 "$DIR/scene-$(printf '%02d' "$i").jpg"
